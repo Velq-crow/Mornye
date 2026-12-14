@@ -19,6 +19,7 @@ void main() {
         '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
         '歌っている': ['歌っ', 'ウタッ', 'て', 'テ', 'いる', 'イル'],
         '一人': ['一人', 'ヒトリ'],
+        'お客様へ': ['お客様', 'オキャクサマ', 'へ', ' エ'],
         '君と Hello！': [
           '君',
           'キミ',
@@ -89,6 +90,85 @@ void main() {
         lyricsWithRomanizedMainLines(shown).lines[1].text,
         'kimi no namae',
       );
+    },
+  );
+
+  test(
+    'times embedded line-only romaji without changing the supplied text',
+    () async {
+      final lyrics = LyricsParser.parse(
+        '[x-romanized:1000:Kimi no namae!]\n'
+        '[00:01.000]v1:<00:01.000>君<00:01.300><00:01.500>の<00:01.700>'
+        '<00:01.700>名前<00:02.300>',
+      );
+      final original = lyrics.lines.single;
+      expect(original.romanizationWords, isEmpty);
+      final parts = await loadJapaneseReadings(loader, lyrics, const {});
+      final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
+      final line = shown.lines.single;
+      expect(line.romanization, original.romanization);
+      expect(line.words, same(original.words));
+      expect(line.romanizationWords.map((w) => w.text), [
+        'Kimi ',
+        'no ',
+        'namae!',
+      ]);
+      expect(
+        line.romanizationWords.map((w) => (w.time, w.end)),
+        original.words.map((w) => (w.time, w.end)),
+      );
+      expect(
+        lyricsWithRomanizedMainLines(shown).lines.single.text,
+        'Kimi no namae!',
+      );
+    },
+  );
+
+  test('keeps supplied timing and refuses mismatched readings', () async {
+    final source = timed(1, ['君', 'の', '名前']);
+    final lyrics = song([
+      source.withTranslation(
+        null,
+        romanization: 'kimi no namae',
+        romanizationWords: const [
+          LyricWord(time: Duration(milliseconds: 1250), text: 'kimi no namae'),
+        ],
+      ),
+      source.withTranslation(null, romanization: 'kimi no na'),
+      source.withTranslation(null, romanization: 'kimi no namae desu'),
+      source.withTranslation(null, romanization: 'kimi no nama i'),
+      source.withTranslation('Your name', romanization: 'Kiminonamae'),
+    ]);
+    final parts = await loadJapaneseReadings(loader, lyrics, const {});
+    final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
+    for (var i = 0; i < 4; i++) {
+      expect(shown.lines[i], same(lyrics.lines[i]));
+    }
+    expect(shown.lines.last.translation, 'Your name');
+    expect(shown.lines.last.romanizationWords.map((w) => w.text), [
+      'Kimi',
+      'no',
+      'namae',
+    ]);
+  });
+
+  test(
+    'preserves a separately timed honorific inside a dictionary token',
+    () async {
+      final lyrics = song([
+        timed(3, [
+          'お客',
+          '様',
+          'へ',
+        ]).withTranslation(null, romanization: 'okyakusama e'),
+      ]);
+      final parts = await loadJapaneseReadings(loader, lyrics, const {});
+      final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
+      expect(shown.lines.single.romanizationWords.map((w) => w.text), [
+        'okyaku',
+        'sama ',
+        'e',
+      ]);
     },
   );
 

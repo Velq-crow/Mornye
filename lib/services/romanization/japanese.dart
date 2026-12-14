@@ -13,6 +13,43 @@ typedef JapaneseParts = Map<String, List<String>>;
 String japaneseSource(LyricLine line) =>
     line.hasWordTiming ? line.words.map((word) => word.text).join() : line.text;
 
+final _lettersAndDigits = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// Borrow the boundaries of a dictionary reading for line-only romaji.
+/// Require the same letters and digits in order, preserving the provider's
+/// spacing, punctuation and casing. A different reading stays line-synced.
+List<LyricWord>? alignJapaneseReading(
+  String supplied,
+  List<LyricWord> generated,
+) {
+  final letters = _lettersAndDigits.allMatches(supplied).iterator;
+  var more = letters.moveNext();
+  if (!more) return null;
+  final aligned = <LyricWord>[];
+  var start = 0;
+  for (final word in generated) {
+    final matches = _lettersAndDigits.allMatches(word.text);
+    if (matches.isEmpty) continue;
+    for (final match in matches) {
+      if (!more ||
+          match[0]!.toLowerCase() != letters.current[0]!.toLowerCase()) {
+        return null;
+      }
+      more = letters.moveNext();
+    }
+    final end = more ? letters.current.start : supplied.length;
+    aligned.add(
+      LyricWord(
+        time: word.time,
+        end: word.end,
+        text: supplied.substring(start, end),
+      ),
+    );
+    start = end;
+  }
+  return more ? null : aligned;
+}
+
 /// Share the same request between the player, previews and AI translation.
 /// Expando lets the dictionary results go when the song leaves memory.
 class JapaneseReadingLoader {
@@ -40,7 +77,8 @@ class JapaneseReadingLoader {
     final results = <String, List<String>>{};
     final texts = {
       for (final line in lines)
-        if (line.romanization?.trim().isNotEmpty != true &&
+        if ((line.romanization?.trim().isNotEmpty != true ||
+                (line.hasWordTiming && line.romanizationWords.isEmpty)) &&
             writtenIn(line.text, const {LyricsScript.han, LyricsScript.kana}))
           japaneseSource(line),
     };
@@ -94,6 +132,16 @@ class JapaneseReadingLoader {
       final unchanged = reading.trimLeft() == surface;
       var tail = surface.length;
       var cut = end;
+      // IPADIC can fold the honorific 様 into the preceding noun. Only
+      // separate it when the dictionary confirms the suffix is read "sama".
+      if (tail > 1 &&
+          surface.endsWith('様') &&
+          reading.endsWith('サマ') &&
+          reading.trimLeft().length > 2) {
+        tail--;
+        cut -= 2;
+        parts[source + tail] = latin.sublist(cut, end).join();
+      }
       while (tail > 1 &&
           cut > offset + 1 &&
           (unchanged || isKana(surface.codeUnitAt(tail - 1)))) {

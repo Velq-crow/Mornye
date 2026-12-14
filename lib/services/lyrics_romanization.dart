@@ -173,6 +173,7 @@ ParsedLyrics lyricsWithoutReaderRomanization(
 
 /// [lyrics] with an offline romanization on each line written outside the
 /// Latin alphabet that has none, timed word by word on word-timed lines.
+/// Matching line-only Japanese readings can also gain word timing.
 /// Chinese lines wait for [pinyin]; lines in [readerScripts] get none.
 ParsedLyrics lyricsWithOfflineRomanization(
   ParsedLyrics lyrics, {
@@ -185,11 +186,9 @@ ParsedLyrics lyricsWithOfflineRomanization(
   var changed = false;
   final lines = <LyricLine>[];
   for (final line in base.lines) {
-    final romanized =
-        line.romanization?.trim().isNotEmpty == true ||
-            !lyricNeedsRomanization(line.text)
-        ? null
-        : _romanizeLine(line, romanizer, japanese);
+    final romanized = lyricNeedsRomanization(line.text)
+        ? _romanizeLine(line, romanizer, japanese)
+        : null;
     if (romanized != null) changed = true;
     lines.add(romanized ?? line);
   }
@@ -210,8 +209,16 @@ LyricLine? _romanizeLine(
   JapaneseParts japanese,
 ) {
   if (romanizer.readsAsWritten(line.text)) return null;
+  final supplied = line.romanization;
+  final hasReading = supplied != null && supplied.trim().isNotEmpty;
   final source = japaneseSource(line);
   final reading = japanese[source];
+  if (hasReading &&
+      (reading == null ||
+          !line.hasWordTiming ||
+          line.romanizationWords.isNotEmpty)) {
+    return null;
+  }
   final parts = reading ?? romanizer.romanize(source);
   if (!line.hasWordTiming) {
     final romanization = parts?.join().trim() ?? '';
@@ -248,6 +255,11 @@ LyricLine? _romanizeLine(
     }
     final word = line.words[i];
     words.add(LyricWord(time: word.time, end: word.end, text: text));
+  }
+  if (hasReading) {
+    final aligned = alignJapaneseReading(supplied, words);
+    if (aligned == null) return null;
+    return line.withTranslation(line.translation, romanizationWords: aligned);
   }
   final romanization = words.map((word) => word.text).join();
   if (romanization.trim().isEmpty) return null;
