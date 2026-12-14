@@ -107,17 +107,19 @@ Future<JapaneseParts>? loadJapaneseReadings(
 /// are left out.
 Iterable<LyricLine> linesNeedingAiRomanization(
   ParsedLyrics lyrics, {
-  JapaneseParts japanese = const {},
+  bool localJapanese = false,
   Set<LyricsScript> readerScripts = const {},
 }) {
   final romanizer = _romanizerFor(lyrics, null, readerScripts);
+  // AI romanization is requested for the entire song, including any lines
+  // the dictionary couldn't read. Keep Japanese songs local on Android.
+  if (localJapanese && romanizer.japanese) return const [];
   return lyricsWithPlainLines(lyrics).lines.where((line) {
     if (line.romanization?.trim().isNotEmpty == true) return false;
     final text = translatableLyricText(line.text);
     return lyricNeedsRomanization(text) &&
         !romanizer.readsAsWritten(text) &&
-        !romanizer.canRomanize(text, assumePinyin: true) &&
-        !japanese.containsKey(japaneseSource(line));
+        !romanizer.canRomanize(text, assumePinyin: true);
   });
 }
 
@@ -173,7 +175,8 @@ ParsedLyrics lyricsWithoutReaderRomanization(
 
 /// [lyrics] with an offline romanization on each line written outside the
 /// Latin alphabet that has none, timed word by word on word-timed lines.
-/// Matching line-only Japanese readings can also gain word timing.
+/// A complete Japanese dictionary reading takes precedence over supplied
+/// romaji and its timings. The original lyrics remain available for saving.
 /// Chinese lines wait for [pinyin]; lines in [readerScripts] get none.
 ParsedLyrics lyricsWithOfflineRomanization(
   ParsedLyrics lyrics, {
@@ -209,14 +212,9 @@ LyricLine? _romanizeLine(
   JapaneseParts japanese,
 ) {
   if (romanizer.readsAsWritten(line.text)) return null;
-  final supplied = line.romanization;
-  final hasReading = supplied != null && supplied.trim().isNotEmpty;
   final source = japaneseSource(line);
   final reading = japanese[source];
-  if (hasReading &&
-      (reading == null ||
-          !line.hasWordTiming ||
-          line.romanizationWords.isNotEmpty)) {
+  if (reading == null && line.romanization?.trim().isNotEmpty == true) {
     return null;
   }
   final parts = reading ?? romanizer.romanize(source);
@@ -255,11 +253,6 @@ LyricLine? _romanizeLine(
     }
     final word = line.words[i];
     words.add(LyricWord(time: word.time, end: word.end, text: text));
-  }
-  if (hasReading) {
-    final aligned = alignJapaneseReading(supplied, words);
-    if (aligned == null) return null;
-    return line.withTranslation(line.translation, romanizationWords: aligned);
   }
   final romanization = words.map((word) => word.text).join();
   if (romanization.trim().isEmpty) return null;

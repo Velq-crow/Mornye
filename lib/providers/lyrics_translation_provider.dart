@@ -88,20 +88,17 @@ final japaneseReadingLoaderProvider = Provider<JapaneseReadingLoader>(
   (ref) => JapaneseReadingLoader(),
 );
 
-/// Wait for the same local readings used by the player before deciding
-/// whether to request romanization alongside an AI translation.
-Future<Iterable<LyricLine>> lyricsForAiRomanization(
+/// Decide whether a translation needs readings without loading a dictionary.
+Iterable<LyricLine> lyricsForAiRomanization(
   AppSettings settings,
   ParsedLyrics lyrics,
   JapaneseReadingLoader loader,
-) async {
+) {
   if (!settings.lyricsRomanize || !settings.lyricsAiRomanize) return const [];
-  final readers = lyricsReaderScriptsFor(settings);
-  final japanese = await loadJapaneseReadings(loader, lyrics, readers);
   return linesNeedingAiRomanization(
     lyrics,
-    readerScripts: readers,
-    japanese: japanese ?? const {},
+    readerScripts: lyricsReaderScriptsFor(settings),
+    localJapanese: loader.enabled,
   );
 }
 
@@ -612,12 +609,11 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
       final cached = await cache.read(key);
       cancel.throwIfCancelled();
       // An explicit translation can upgrade older line-only cache entries.
-      final missingReadings = await lyricsForAiRomanization(
+      final missingReadings = lyricsForAiRomanization(
         settings,
         lyrics,
         _japanese,
       );
-      cancel.throwIfCancelled();
       final romanize = missingReadings.isNotEmpty;
       final wordSync = settings.lyricsAiWordSync && source.wordSynced;
       final timedRomanize =

@@ -13,45 +13,9 @@ typedef JapaneseParts = Map<String, List<String>>;
 String japaneseSource(LyricLine line) =>
     line.hasWordTiming ? line.words.map((word) => word.text).join() : line.text;
 
-final _lettersAndDigits = RegExp(r'[\p{L}\p{N}]', unicode: true);
 final _internalTsu = RegExp(r'^([^っッ]+)[っッ][^っッ]+$');
 
-/// Borrow the boundaries of a dictionary reading for line-only romaji.
-/// Require the same letters and digits in order, preserving the provider's
-/// spacing, punctuation and casing. A different reading stays line-synced.
-List<LyricWord>? alignJapaneseReading(
-  String supplied,
-  List<LyricWord> generated,
-) {
-  final letters = _lettersAndDigits.allMatches(supplied).iterator;
-  var more = letters.moveNext();
-  if (!more) return null;
-  final aligned = <LyricWord>[];
-  var start = 0;
-  for (final word in generated) {
-    final matches = _lettersAndDigits.allMatches(word.text);
-    if (matches.isEmpty) continue;
-    for (final match in matches) {
-      if (!more ||
-          match[0]!.toLowerCase() != letters.current[0]!.toLowerCase()) {
-        return null;
-      }
-      more = letters.moveNext();
-    }
-    final end = more ? letters.current.start : supplied.length;
-    aligned.add(
-      LyricWord(
-        time: word.time,
-        end: word.end,
-        text: supplied.substring(start, end),
-      ),
-    );
-    start = end;
-  }
-  return more ? null : aligned;
-}
-
-/// Share the same request between the player, previews and AI translation.
+/// Share the same request between the player and previews.
 /// Expando lets the dictionary results go when the song leaves memory.
 class JapaneseReadingLoader {
   JapaneseReadingLoader({bool? enabled})
@@ -78,9 +42,7 @@ class JapaneseReadingLoader {
     final results = <String, List<String>>{};
     final texts = {
       for (final line in lines)
-        if ((line.romanization?.trim().isNotEmpty != true ||
-                (line.hasWordTiming && line.romanizationWords.isEmpty)) &&
-            writtenIn(line.text, const {LyricsScript.han, LyricsScript.kana}))
+        if (writtenIn(line.text, const {LyricsScript.han, LyricsScript.kana}))
           japaneseSource(line),
     };
     try {
@@ -97,7 +59,7 @@ class JapaneseReadingLoader {
         }
       }
     } on Exception catch (error) {
-      // Retain the kana converter and normal AI fallback if IPADIC is unavailable.
+      // Keep the local kana converter and any existing readings available.
       AppLogger(
         'JapaneseReadings',
       ).w('Dictionary unavailable: ${error.runtimeType}');

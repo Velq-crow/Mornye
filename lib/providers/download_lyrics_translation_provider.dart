@@ -154,12 +154,12 @@ class DownloadLyricsTranslator {
     final target = _targetOf(source, settings);
     if (target == null) return null;
 
-    final missingReadings = await lyricsForAiRomanization(
+    if (!_ref.mounted) return null;
+    final missingReadings = lyricsForAiRomanization(
       settings,
       lyrics,
       _ref.read(japaneseReadingLoaderProvider),
     );
-    if (!_ref.mounted) return null;
     final romanize = missingReadings.isNotEmpty;
     final wordSync = settings.lyricsAiWordSync && source.wordSynced;
     final cache = _ref.read(lyricsTranslationCacheProvider);

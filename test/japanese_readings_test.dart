@@ -95,10 +95,10 @@ void main() {
   );
 
   test(
-    'times embedded line-only romaji without changing the supplied text',
+    'uses Japanese timestamps even when embedded romaji disagrees',
     () async {
       final lyrics = LyricsParser.parse(
-        '[x-romanized:1000:Kimi no namae!]\n'
+        '[x-romanized:1000:An unrelated reading]\n'
         '[00:01.000]v1:<00:01.000>君<00:01.300><00:01.500>の<00:01.700>'
         '<00:01.700>名前<00:02.300>',
       );
@@ -107,12 +107,13 @@ void main() {
       final parts = await loadJapaneseReadings(loader, lyrics, const {});
       final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
       final line = shown.lines.single;
-      expect(line.romanization, original.romanization);
+      expect(original.romanization, 'An unrelated reading');
+      expect(line.romanization, 'kimi no namae');
       expect(line.words, same(original.words));
       expect(line.romanizationWords.map((w) => w.text), [
-        'Kimi ',
-        'no ',
-        'namae!',
+        'kimi',
+        ' no',
+        ' namae',
       ]);
       expect(
         line.romanizationWords.map((w) => (w.time, w.end)),
@@ -120,7 +121,7 @@ void main() {
       );
       expect(
         lyricsWithRomanizedMainLines(shown).lines.single.text,
-        'Kimi no namae!',
+        'kimi no namae',
       );
     },
   );
@@ -135,39 +136,36 @@ void main() {
     final parts = await loadJapaneseReadings(loader, lyrics, const {});
     final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
     final words = shown.lines.single.romanizationWords;
-    expect(words.map((w) => w.text), ['Kimi no ', 'hik', 'koshi!']);
+    expect(words.map((w) => w.text), ['kimi no', ' hik', 'koshi']);
     expect(
       words.map((w) => (w.time, w.end)),
       line.words.map((w) => (w.time, w.end)),
     );
   });
 
-  test('keeps supplied timing and refuses mismatched readings', () async {
+  test('uses local readings even when supplied romaji has timings', () async {
     final source = timed(1, ['君', 'の', '名前']);
+    const old = [
+      LyricWord(time: Duration(milliseconds: 1250), text: 'alternate'),
+    ];
     final lyrics = song([
       source.withTranslation(
-        null,
-        romanization: 'kimi no namae',
-        romanizationWords: const [
-          LyricWord(time: Duration(milliseconds: 1250), text: 'kimi no namae'),
-        ],
+        'Your name',
+        romanization: 'alternate',
+        romanizationWords: old,
       ),
-      source.withTranslation(null, romanization: 'kimi no na'),
-      source.withTranslation(null, romanization: 'kimi no namae desu'),
-      source.withTranslation(null, romanization: 'kimi no nama i'),
-      source.withTranslation('Your name', romanization: 'Kiminonamae'),
     ]);
     final parts = await loadJapaneseReadings(loader, lyrics, const {});
     final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
-    for (var i = 0; i < 4; i++) {
-      expect(shown.lines[i], same(lyrics.lines[i]));
-    }
-    expect(shown.lines.last.translation, 'Your name');
-    expect(shown.lines.last.romanizationWords.map((w) => w.text), [
-      'Kimi',
-      'no',
-      'namae',
-    ]);
+    final line = shown.lines.single;
+    expect(line.translation, 'Your name');
+    expect(line.romanization, 'kimi no namae');
+    expect(
+      line.romanizationWords.map((w) => (w.time, w.end)),
+      source.words.map((w) => (w.time, w.end)),
+    );
+    expect(lyrics.lines.single.romanizationWords, same(old));
+    expect(lyrics.lines.single.romanization, 'alternate');
   });
 
   test(
@@ -184,31 +182,30 @@ void main() {
       final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
       expect(shown.lines.single.romanizationWords.map((w) => w.text), [
         'okyaku',
-        'sama ',
-        'e',
+        'sama',
+        ' e',
       ]);
     },
   );
 
   test(
-    'keeps supplied readings and leaves unresolved kanji for optional AI',
+    'uses local readings for untimed lines and keeps unreadable lines local',
     () async {
       final lyrics = song(const [
         LyricLine(time: Duration.zero, text: '君と Hello！'),
         LyricLine(time: Duration.zero, text: '一人', romanization: 'solo'),
         LyricLine(time: Duration.zero, text: '謎の'),
+        LyricLine(time: Duration.zero, text: '謎の', romanization: 'saved'),
       ]);
       final parts = await loadJapaneseReadings(loader, lyrics, const {});
       final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
       expect(shown.lines.map((line) => line.romanization), [
         'kimi to Hello!',
-        'solo',
+        'hitori',
         null,
+        'saved',
       ]);
-      expect(
-        linesNeedingAiRomanization(lyrics, japanese: parts).single.text,
-        '謎の',
-      );
+      expect(linesNeedingAiRomanization(lyrics, localJapanese: true), isEmpty);
     },
   );
 
@@ -232,7 +229,7 @@ void main() {
   });
 
   test(
-    'missing dictionary preserves offline kana and AI eligibility',
+    'missing dictionary still uses offline kana without asking AI',
     () async {
       messenger.setMockMethodCallHandler(channel, null);
       final lyrics = song([
@@ -248,10 +245,7 @@ void main() {
         ).lines.last.romanization,
         'chotto',
       );
-      expect(
-        linesNeedingAiRomanization(lyrics, japanese: parts).single.text,
-        '君の名前',
-      );
+      expect(linesNeedingAiRomanization(lyrics, localJapanese: true), isEmpty);
     },
   );
 }

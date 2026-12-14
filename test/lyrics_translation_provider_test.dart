@@ -1029,6 +1029,19 @@ void main() {
       },
     );
 
+    test(
+      'Japanese translation never requests AI readings even before playback',
+      () async {
+        final loader = JapaneseReadingLoader(enabled: true);
+        final container = await containerFor(japanese: loader);
+        final controller = container.read(lyricsTranslationProvider.notifier);
+        final lyrics = song(['謎の', '君の名前']);
+        await controller.translate(lyrics);
+        expect(asksRomanization(), isFalse);
+        expect(loader.cached(lyrics), isNull);
+      },
+    );
+
     test('asks the AI only for what the device cannot romanize', () async {
       final container = await containerFor();
       final controller = container.read(lyricsTranslationProvider.notifier);
