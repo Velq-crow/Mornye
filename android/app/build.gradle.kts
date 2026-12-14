@@ -49,6 +49,7 @@ val rustAndroidAbis = providers.environmentVariable("MORNYE_RUST_ANDROID_ABIS")
     .get()
     .split(",")
 val supportedRustAndroidAbis = setOf("arm64-v8a", "armeabi-v7a")
+val previewBuild = providers.environmentVariable("MORNYE_PREVIEW").orNull == "1"
 val discordSdkEnabled = providers.environmentVariable("MORNYE_DISCORD_SDK").orElse("1").get() != "0"
 require(rustAndroidAbis.size == rustAndroidAbis.toSet().size) {
     "MORNYE_RUST_ANDROID_ABIS must not contain duplicate ABIs"
@@ -157,6 +158,7 @@ android {
 
     defaultConfig {
         applicationId = "com.zarz.mornye"
+        manifestPlaceholders["mornyeLabel"] = if (previewBuild) "Mornye Preview" else "Mornye"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = flutter.minSdkVersion
         targetSdk = 37
@@ -195,9 +197,13 @@ android {
         }
 
         release {
+            if (previewBuild) {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+            }
             // For local builds: use release signing if key.properties exists
             // For CI builds: APK is signed by GitHub Action after build
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (!previewBuild && keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

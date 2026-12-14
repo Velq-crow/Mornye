@@ -1,0 +1,93 @@
+name: Build preview APK
+
+on:
+  push:
+    branches: [feature/offline-japanese-romaji]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Mornye Preview (Android ARM64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MORNYE_PREVIEW: "1"
+      MORNYE_DISCORD_SDK: "0"
+      MORNYE_RUST_ANDROID_ABIS: arm64-v8a
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+      DART_SUPPRESS_ANALYTICS: "true"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Prepare Android and Rust toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          (cd rust_backend && rustup show)
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" \
+            "build-tools;37.0.0" "cmake;4.1.2"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Cache Rust dependencies and compiled backend
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: preview-arm64-${{ runner.os }}-${{ hashFiles('rust_backend/rust-toolchain.toml', 'rust_backend/Cargo.lock', 'scripts/build_rust_backend.sh') }}
+
+      - name: Build the Lite APK with the runner's test key
+        run: |
+          flutter pub get
+          bash scripts/build_android.sh --lite --target lib/main.dart
+
+      - name: Check signature, package ID and Japanese dictionary
+        run: |
+          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.zarz.mornye.preview'" "$RUNNER_TEMP/badging.txt"
+          unzip -tq "$apk" 'com/atilika/kuromoji/ipadic/tokenInfoDictionary.bin'
+          mv "$apk" "Mornye-Preview-arm64-${GITHUB_SHA:0:8}.apk"
+
+      - name: Upload installable APK
+        id: apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Mornye-Preview-arm64-*.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link the APK in the run summary
+        env:
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+        run: |
+          echo "### [Download Mornye Preview for Android ARM64]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "This Lite build installs alongside Mornye. A new test key is generated per run, so installing a later build may require removing the previous Preview and its data." >> "$GITHUB_STEP_SUMMARY"
