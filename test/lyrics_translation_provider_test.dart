@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +18,7 @@ import 'package:mornye/services/lyrics_translation.dart';
 import 'package:mornye/services/lyrics_translation_alignment.dart';
 import 'package:mornye/services/lyrics_translation_sharing.dart';
 import 'package:mornye/services/lyrics_translation_song_languages.dart';
+import 'package:mornye/services/romanization/japanese.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -169,10 +171,13 @@ void main() {
     Map<String, String>? keys,
     LyricsTranslationCache? cache,
     PinyinDataLoader? pinyin,
+    JapaneseReadingLoader? japanese,
   }) async {
     final container = ProviderContainer(
       overrides: [
         initialSettingsProvider.overrideWithValue(settings),
+        if (japanese != null)
+          japaneseReadingLoaderProvider.overrideWithValue(japanese),
         if (pinyin != null) pinyinDataLoaderProvider.overrideWithValue(pinyin),
         lyricsAiKeyStoreProvider.overrideWithValue(
           MemoryLyricsAiKeyStore(keys ?? {'openai': 'sk-test'}),
@@ -985,6 +990,44 @@ void main() {
       final system = (body['messages'] as List).first as Map;
       return (system['content'] as String).contains('"romanization"');
     }
+
+    test(
+      'Japanese readings refresh the player and avoid an AI reading request',
+      () async {
+        const channel = MethodChannel('com.zarz.mornye/japanese_readings');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var calls = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls++;
+          expect(call.method, 'read');
+          expect(call.arguments, ['君の名前', 'わたしはきみへ']);
+          return {
+            '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
+            'わたしはきみへ': ['わたし', 'ワタシ', 'は', ' ワ', 'きみ', ' キミ', 'へ', ' エ'],
+          };
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final loader = JapaneseReadingLoader(enabled: true);
+        final container = await containerFor(japanese: loader);
+        final controller = container.read(lyricsTranslationProvider.notifier);
+        final lyrics = song(['君の名前', 'わたしはきみへ', '君の名前']);
+        expect(controller.shown(lyrics).lines.first.romanization, isNull);
+        await loadJapaneseReadings(loader, lyrics, const {});
+        expect(
+          controller.shown(lyrics).lines.map((line) => line.romanization),
+          ['kimi no namae', 'watashi wa kimi e', 'kimi no namae'],
+        );
+        expect(requests, isEmpty);
+        await controller.translate(lyrics);
+        expect(asksRomanization(), isFalse);
+        expect(
+          controller.shown(lyrics).lines.first.romanization,
+          'kimi no namae',
+        );
+        expect(calls, 1);
+      },
+    );
 
     test('asks the AI only for what the device cannot romanize', () async {
       final container = await containerFor();

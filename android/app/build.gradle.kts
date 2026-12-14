@@ -97,6 +97,9 @@ android {
     packaging {
         if (discordSdkEnabled) jniLibs.pickFirsts += "**/libdiscord_partner_sdk.so"
         resources {
+            // Kuromoji core and IPADIC both ship these metadata files.
+            pickFirsts += setOf("META-INF/CONTRIBUTORS.md", "META-INF/LICENSE.md")
+            merges += "META-INF/NOTICE.md"
             excludes += setOf(
                 "DebugProbesKt.bin",
                 "kotlin-tooling-metadata.json",
@@ -267,6 +270,7 @@ dependencies {
         implementation(files(discordSdk))
     }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

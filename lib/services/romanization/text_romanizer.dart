@@ -113,12 +113,13 @@ bool writtenIn(String text, Set<LyricsScript> scripts) {
 
 /// Romanizes the lines of one song offline, with what the whole song
 /// tells about them: the language of its Cyrillic, and whether its Han
-/// characters are Chinese (Japanese kanji and Korean hanja are not
-/// romanized). Lines in a script of [readerScripts], which the user reads
+/// characters are Chinese. Japanese dictionary readings arrive as kana.
+/// Lines in a script of [readerScripts], which the user reads
 /// as they are, stay unromanized.
 class TextRomanizer {
   TextRomanizer._(
     this.cyrillic,
+    this.japanese,
     this._hanIsChinese,
     this._hasHan,
     this.pinyin,
@@ -154,6 +155,7 @@ class TextRomanizer {
     final japanese = kana >= 3 || (kana > 0 && kana * 20 >= han);
     return TextRomanizer._(
       guessCyrillicLanguage(cyrillic.toString()),
+      japanese,
       !japanese && hangul <= han,
       han > 0,
       pinyin,
@@ -162,6 +164,7 @@ class TextRomanizer {
   }
 
   final CyrillicLanguage cyrillic;
+  final bool japanese;
   final bool _hanIsChinese;
   final bool _hasHan;
   final PinyinData? pinyin;
