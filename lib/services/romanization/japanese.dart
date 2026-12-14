@@ -14,6 +14,7 @@ String japaneseSource(LyricLine line) =>
     line.hasWordTiming ? line.words.map((word) => word.text).join() : line.text;
 
 final _lettersAndDigits = RegExp(r'[\p{L}\p{N}]', unicode: true);
+final _internalTsu = RegExp(r'^([^っッ]+)[っッ][^っッ]+$');
 
 /// Borrow the boundaries of a dictionary reading for line-only romaji.
 /// Require the same letters and digits in order, preserving the provider's
@@ -148,6 +149,21 @@ class JapaneseReadingLoader {
         tail--;
         cut--;
         parts[source + tail] = latin[cut];
+      }
+      // A unique internal small tsu marks the same break in both scripts
+      // (引っ|越し → ヒッ|コシ). Leave ambiguous compounds together.
+      if (tail >= 3) {
+        final stem = reading.substring(0, cut - offset).trimLeft();
+        final tsu = _internalTsu
+            .firstMatch(surface.substring(0, tail))?[1]
+            ?.length;
+        final split = _internalTsu.firstMatch(stem)?[1]?.length;
+        if (tsu != null && split != null) {
+          final boundary = cut - stem.length + split;
+          parts[source + tsu + 1] = latin.sublist(boundary + 1, cut).join();
+          parts[source + tsu] = latin[boundary];
+          cut = boundary;
+        }
       }
       parts[source] = latin.sublist(offset, cut).join();
       source += surface.length;

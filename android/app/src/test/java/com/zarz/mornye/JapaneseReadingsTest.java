@@ -28,6 +28,14 @@ public class JapaneseReadingsTest {
         assertFalse(read("十二人").contains("フタリ"));
     }
 
+    @Test public void readsNanBeforeCopulasAndKeepsSmallTsuAttached() {
+        assertEquals(List.of("何", "ナン", "だ", "ダ", "っけ", "ッケ"), read("何だっけ"));
+        assertEquals("ナン", read("何でしょう").get(1));
+        assertEquals("ナン", read("何だったの").get(1));
+        assertEquals("ナニ", read("何が").get(1));
+        assertEquals("ナニ", read("何を").get(1));
+    }
+
     @Test public void mixedLyricsKeepSpacesPunctuationAndLatinText() {
         assertEquals(List.of("君", "キミ", "と", " ト", " ", " ", "Hello", "Hello", "！", "！"),
                 read("君と Hello！"));

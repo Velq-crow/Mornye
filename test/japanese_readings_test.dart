@@ -20,6 +20,7 @@ void main() {
         '歌っている': ['歌っ', 'ウタッ', 'て', 'テ', 'いる', 'イル'],
         '一人': ['一人', 'ヒトリ'],
         'お客様へ': ['お客様', 'オキャクサマ', 'へ', ' エ'],
+        '君の引っ越し': ['君', 'キミ', 'の', ' ノ', '引っ越し', ' ヒッコシ'],
         '君と Hello！': [
           '君',
           'キミ',
@@ -123,6 +124,23 @@ void main() {
       );
     },
   );
+
+  test('splits a compound at a matching small tsu for karaoke', () async {
+    final line = timed(1, [
+      '君の',
+      '引っ',
+      '越し',
+    ]).withTranslation(null, romanization: 'Kimi no hikkoshi!');
+    final lyrics = song([line]);
+    final parts = await loadJapaneseReadings(loader, lyrics, const {});
+    final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
+    final words = shown.lines.single.romanizationWords;
+    expect(words.map((w) => w.text), ['Kimi no ', 'hik', 'koshi!']);
+    expect(
+      words.map((w) => (w.time, w.end)),
+      line.words.map((w) => (w.time, w.end)),
+    );
+  });
 
   test('keeps supplied timing and refuses mismatched readings', () async {
     final source = timed(1, ['君', 'の', '名前']);

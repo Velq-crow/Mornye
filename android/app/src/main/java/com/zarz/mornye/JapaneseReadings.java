@@ -52,12 +52,18 @@ final class JapaneseReadings {
             String reading = token.getReading();
             String pos = token.getPartOfSpeechLevel1();
             String kind = token.getPartOfSpeechLevel2();
+            Token next = i + 1 < tokens.size() ? tokens.get(i + 1) : null;
             if (("一".equals(surface) || "二".equals(surface))
-                    && i + 1 < tokens.size() && "人".equals(tokens.get(i + 1).getSurface())
+                    && next != null && "人".equals(next.getSurface())
                     && (i == 0 || !"数".equals(tokens.get(i - 1).getPartOfSpeechLevel2()))) {
                 reading = "一".equals(surface) ? "ヒトリ" : "フタリ";
                 surface += "人";
                 i++;
+            } else if ("何".equals(surface) && next != null
+                    && "助動詞".equals(next.getPartOfSpeechLevel1())
+                    && ("だ".equals(next.getBaseForm()) || "です".equals(next.getBaseForm()))) {
+                // IPADIC gives 何 in isolation (nani), even before the copula (nan).
+                reading = "ナン";
             } else if ("助詞".equals(pos) || "こんにちは".equals(surface)
                     || "こんばんは".equals(surface)) {
                 reading = token.getPronunciation();
@@ -67,6 +73,7 @@ final class JapaneseReadings {
 
             boolean word = Character.isLetterOrDigit(surface.codePointAt(0));
             boolean separate = previousWord && word && !"助動詞".equals(pos)
+                    && !reading.startsWith("ッ") && !reading.startsWith("っ")
                     && !"接尾".equals(kind) && !"非自立".equals(kind)
                     && !"接続助詞".equals(kind);
             result.add(surface);
