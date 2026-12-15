@@ -1006,7 +1006,10 @@ void main() {
             'わたしはきみへ': ['わたし', 'ワタシ', 'は', ' ワ', 'きみ', ' キミ', 'へ', ' エ'],
           };
         });
-        final loader = JapaneseReadingLoader(enabled: true);
+        final loader = JapaneseReadingLoader(
+          enabled: true,
+          cacheDirectory: Directory.systemTemp,
+        );
         final container = await containerFor(japanese: loader);
         final controller = container.read(lyricsTranslationProvider.notifier);
         final lyrics = song(['君の名前', 'わたしはきみへ', '君の名前']);
@@ -1038,7 +1041,10 @@ void main() {
             '謎の': ['謎', '謎', 'の', ' ノ'],
           };
         });
-        final loader = JapaneseReadingLoader(enabled: true);
+        final loader = JapaneseReadingLoader(
+          enabled: true,
+          cacheDirectory: Directory.systemTemp,
+        );
         final container = await containerFor(
           japanese: loader,
           settings: _settings.copyWith(lyricsAiWordSync: true),
@@ -1084,7 +1090,10 @@ void main() {
     test(
       'disabled AI pronunciation never requests a Japanese reading',
       () async {
-        final loader = JapaneseReadingLoader(enabled: true);
+        final loader = JapaneseReadingLoader(
+          enabled: true,
+          cacheDirectory: Directory.systemTemp,
+        );
         final container = await containerFor(
           japanese: loader,
           settings: _settings.copyWith(lyricsAiRomanize: false),
@@ -1114,7 +1123,10 @@ void main() {
       );
       final container = await containerFor(
         cache: cache,
-        japanese: JapaneseReadingLoader(enabled: true),
+        japanese: JapaneseReadingLoader(
+          enabled: true,
+          cacheDirectory: Directory.systemTemp,
+        ),
       );
       final controller = container.read(lyricsTranslationProvider.notifier);
       expect((await controller.translate(lyrics)).error, isNull);

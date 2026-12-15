@@ -168,12 +168,13 @@ fn unknown_method_is_unimplemented() {
 
 #[test]
 fn japanese_readings_round_trip_through_the_desktop_bridge() {
+    let cache = tempfile::tempdir().unwrap();
     let result = call(
         "runNativeDataJob",
         json!({
             "request_id": "japanese-readings",
             "operation": "japanese_readings",
-            "request_json": json!({"operation": "japanese_readings", "lines": ["君と Hello！"]}).to_string(),
+            "request_json": json!({"operation": "japanese_readings", "lines": ["君と Hello！"], "cache_directory": cache.path()}).to_string(),
         }),
     )
     .unwrap();

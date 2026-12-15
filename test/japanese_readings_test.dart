@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/lyrics_romanization.dart';
 import 'package:mornye/services/romanization/japanese.dart';
@@ -13,7 +15,10 @@ void main() {
   final requests = <List<String>>[];
   setUp(() {
     requests.clear();
-    loader = JapaneseReadingLoader(enabled: true);
+    loader = JapaneseReadingLoader(
+      enabled: true,
+      cacheDirectory: Directory.systemTemp,
+    );
     mockJapaneseReadings((lines) {
       requests.add(lines);
       return {

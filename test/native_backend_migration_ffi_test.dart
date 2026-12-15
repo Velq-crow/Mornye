@@ -123,7 +123,7 @@ void main() {
         '[00:01.000]<00:01.000>胸が<00:02.000>騒めく<00:03.000>よ<00:04.000>',
       );
       final parts = await loadJapaneseReadings(
-        JapaneseReadingLoader(),
+        JapaneseReadingLoader(cacheDirectory: root),
         lyrics,
         const {},
       );
@@ -131,6 +131,7 @@ void main() {
         lyrics,
         japanese: parts!,
       ).lines.single;
+      expect(Directory('${root.path}/mornye-ipadic').existsSync(), isTrue);
       expect(line.romanizationWords[1].text.trim(), 'zawameku');
       expect(
         line.romanizationWords.map((word) => (word.time, word.end)),

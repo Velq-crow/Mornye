@@ -1,21 +1,17 @@
 //! Offline Japanese readings. Dart aligns each original span to its lyric timestamps.
+mod cache;
 mod supplement;
 
-use lindera_segmenter::{dictionary::load_dictionary, mode::Mode, segmenter::Segmenter};
+use lindera_segmenter::segmenter::Segmenter;
 use serde_json::{Map, Value};
-use std::{borrow::Cow, sync::LazyLock};
-
-static SEGMENTER: LazyLock<Result<Segmenter, String>> = LazyLock::new(|| {
-    load_dictionary("embedded://ipadic")
-        .map(|dictionary| Segmenter::new(Mode::Normal, dictionary, None).keep_whitespace(true))
-        .map_err(|e| e.to_string())
-});
+use std::borrow::Cow;
 
 pub(super) fn execute(
     request: &Value,
     check: &dyn Fn() -> Result<(), String>,
 ) -> Result<Value, String> {
     let lines = request["lines"].as_array().ok_or("expected lines")?;
+    let mut reader = None;
     let mut rows = Map::new();
     for value in lines {
         check()?;
@@ -24,7 +20,17 @@ pub(super) fn execute(
         if line.is_empty() || line.encode_utf16().count() > 2048 || rows.contains_key(line) {
             continue;
         }
-        let segmenter = SEGMENTER.as_ref().map_err(Clone::clone)?;
+        let segmenter = match &reader {
+            Some(loaded) => loaded,
+            None => {
+                let directory = request["cache_directory"]
+                    .as_str()
+                    .ok_or("expected cache_directory")?;
+                let loaded = cache::reader(directory)?;
+                check()?;
+                reader.insert(loaded)
+            }
+        };
         if let Ok(parts) = readings(segmenter, line) {
             rows.insert(line.to_owned(), Value::Array(parts));
         }
@@ -125,7 +131,8 @@ mod tests {
     use serde_json::json;
 
     fn read(line: &str) -> Value {
-        let request = json!({"operation": "japanese_readings", "lines": [line]});
+        let cache = tempfile::tempdir().unwrap();
+        let request = json!({"operation": "japanese_readings", "lines": [line], "cache_directory": cache.path()});
         let result = crate::run_native_data_job(request.to_string(), Vec::new(), None).unwrap();
         serde_json::from_str::<Value>(&result).unwrap()[line].take()
     }
@@ -204,7 +211,8 @@ mod tests {
 
     #[test]
     fn bounds_lines_independently_and_honours_cancellation() {
-        let request = json!({"lines": ["", "𠮷".repeat(1025), "一人", "一人"]});
+        let cache = tempfile::tempdir().unwrap();
+        let request = json!({"cache_directory": cache.path(), "lines": ["", "𠮷".repeat(1025), "一人", "一人"]});
         assert_eq!(
             execute(&request, &|| Ok(())).unwrap(),
             json!({"一人":["一人", "ヒトリ"]})

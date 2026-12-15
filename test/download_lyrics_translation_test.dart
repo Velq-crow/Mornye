@@ -190,7 +190,10 @@ void main() {
       );
       final (container: _, :translator, queue: _) = setUpTranslator(
         lyrics: '[00:01.00]君の名前\n[00:03.00]謎の\n[00:05.00]猫だ',
-        japanese: JapaneseReadingLoader(enabled: true),
+        japanese: JapaneseReadingLoader(
+          enabled: true,
+          cacheDirectory: Directory.systemTemp,
+        ),
         sidecar: _Sidecar(existing: '[00:05.00]猫だ\n[x-romanized:5000:neko da]'),
       );
       final write = await translator.translate(_song);

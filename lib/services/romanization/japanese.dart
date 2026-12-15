@@ -6,6 +6,7 @@ import 'package:mornye/services/romanization/text_romanizer.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Generated parts by original line index. Repeats can share a reading even
 /// when another occurrence already has its own timed pronunciation.
@@ -52,12 +53,14 @@ final _internalTsu = RegExp(r'^([^っッ]+)[っッ][^っッ]+$');
 /// Share the same request between the player and previews.
 /// Expando lets the dictionary results go when the song leaves memory.
 class JapaneseReadingLoader {
-  JapaneseReadingLoader({bool? enabled})
-    : enabled =
+  JapaneseReadingLoader({bool? enabled, Directory? cacheDirectory})
+    : _cacheDirectory = cacheDirectory,
+      enabled =
           enabled ??
           (Platform.isAndroid || Platform.isIOS || isDesktopPlatform);
 
   final bool enabled;
+  Directory? _cacheDirectory;
   final _requests = Expando<Future<JapaneseParts>>();
   final _results = Expando<JapaneseParts>();
 
@@ -85,8 +88,10 @@ class JapaneseReadingLoader {
     }
     try {
       if (requests.isNotEmpty) {
+        final cache = _cacheDirectory ??= await getApplicationCacheDirectory();
         final rows = await PlatformBridge.runNativeDataJob({
           'operation': 'japanese_readings',
+          'cache_directory': cache.path,
           'lines': requests.keys.toList(),
         });
         for (final entry in requests.entries) {

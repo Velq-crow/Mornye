@@ -22,6 +22,7 @@ void mockJapaneseReadings(
     }
     final request = jsonDecode(arguments['request_json'] as String) as Map;
     expect(request['operation'], 'japanese_readings');
+    expect(request['cache_directory'], isNotEmpty);
     return jsonEncode(read((request['lines'] as List).cast<String>()));
   });
   addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
