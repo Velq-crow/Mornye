@@ -14,11 +14,13 @@ void mockJapaneseReadings(
     return;
   }
   messenger.setMockMethodCallHandler(channel, (call) async {
+    final arguments = call.arguments;
     if (call.method != 'runNativeDataJob' ||
-        (call.arguments as Map)['operation'] != 'japanese_readings') {
+        arguments is! Map ||
+        arguments['operation'] != 'japanese_readings') {
       throw MissingPluginException();
     }
-    final request = jsonDecode(call.arguments['request_json'] as String) as Map;
+    final request = jsonDecode(arguments['request_json'] as String) as Map;
     expect(request['operation'], 'japanese_readings');
     return jsonEncode(read((request['lines'] as List).cast<String>()));
   });
