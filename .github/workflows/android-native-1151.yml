@@ -1,0 +1,148 @@
+name: Android native checks for PR 1151
+
+on:
+  push:
+    branches: [ci/android-native-1151]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android Rust builds & native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MORNYE_DISCORD_SDK: "0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 7c224f48424badc9b8a1151146d13dbf8181bd81
+          persist-credentials: false
+
+      - name: Confirm the PR source commit
+        run: test "$(git rev-parse HEAD)" = "7c224f48424badc9b8a1151146d13dbf8181bd81"
+
+      - name: Setup Java
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: "temurin"
+          java-version: "25"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          gradle-version: "9.8.2"
+          # Cache public dependencies, not transforms of the decrypted SDK.
+          gradle-home-cache-includes: |
+            caches/modules-2
+            notifications
+
+      - name: Install Android SDK & NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;30.0.16248370" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "cmake;4.1.2"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Test SDK preparation, release selection and APK audits
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_prepare_discord_sdk.py'
+          python3 -m unittest discover -s scripts -p 'test_build_android.py'
+          python3 -m unittest discover -s scripts -p 'test_flutter_git_commit.py'
+          python3 -m unittest discover -s scripts -p 'test_check_backend_apk.py'
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+
+      - name: Configure Flutter SDK for Gradle
+        run: echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
+
+      - name: Install Rust application build and media test prerequisites
+        run: |
+          cd rust_backend
+          rustup show
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev ffmpeg
+          ffmpeg -version
+          echo "MORNYE_TEST_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-android-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-android-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-
+
+      - name: Package Rust application and run native unit tests
+        run: gradle -p android :app:assembleDebug :app:testDebugUnitTest
+
+      - name: Summarize Android unit tests
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          reports = [ElementTree.parse(p).getroot() for p in Path("build/app/test-results/testDebugUnitTest").glob("TEST-*.xml")]
+          if reports:
+              counts = {key: sum(int(r.get(key, 0)) for r in reports) for key in ("tests", "failures", "errors", "skipped")}
+              message = ", ".join(f"{n} {key}" for key, n in counts.items())
+              print(message)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("Android JVM tests on `7c224f48`", message, sep=" | ", file=summary)
+          PY
+
+      - name: Build Rust release application
+        run: bash scripts/build_android.sh --lite --target lib/main.dart
+
+      - name: Verify Rust release APK payloads
+        run: |
+          python3 scripts/check_backend_apk.py \
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            --backend rust --abis arm64-v8a
+          python3 scripts/check_backend_apk.py \
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            --backend rust --abis armeabi-v7a
+          # PR builds use Gradle's test key; production signing stays in Release.
+          for abi in arm64-v8a armeabi-v7a; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose \
+              "build/app/outputs/flutter-apk/app-${abi}-release.apk"
+          done
+
+      - name: Verify Japanese dictionaries in both Android backends
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          data = Path("rust_backend/crates/mobile/data")
+          for abi in ("arm64-v8a", "armeabi-v7a"):
+              with ZipFile(f"build/app/outputs/flutter-apk/app-{abi}-release.apk") as apk:
+                  backend = apk.read(f"lib/{abi}/libmornye_mobile.so")
+              for name in ("ipadic.zip", "japanese_readings.tsv.gz"):
+                  blob = (data / name).read_bytes()
+                  if not blob or blob not in backend:
+                      raise SystemExit(f"{abi} missing {name}")
+                  print(f"{abi} contains {name}")
+          PY
