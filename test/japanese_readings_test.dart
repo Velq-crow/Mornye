@@ -11,11 +11,13 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late JapaneseReadingLoader loader;
+  final requests = <List<String>>[];
   setUp(() {
+    requests.clear();
     loader = JapaneseReadingLoader(enabled: true);
-    messenger.setMockMethodCallHandler(
-      channel,
-      (call) async => {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      requests.add((call.arguments as List).cast<String>());
+      return {
         '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
         '歌っている': ['歌っ', 'ウタッ', 'て', 'テ', 'いる', 'イル'],
         '一人': ['一人', 'ヒトリ'],
@@ -34,8 +36,8 @@ void main() {
           '！',
         ],
         '謎の': ['謎', '謎', 'の', ' ノ'],
-      },
-    );
+      };
+    });
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
@@ -143,30 +145,106 @@ void main() {
     );
   });
 
-  test('uses local readings even when supplied romaji has timings', () async {
-    final source = timed(1, ['君', 'の', '名前']);
-    const old = [
-      LyricWord(time: Duration(milliseconds: 1250), text: 'alternate'),
-    ];
-    final lyrics = song([
-      source.withTranslation(
+  LyricLine supplied(int start, List<String> chunks, {String? text}) =>
+      timed(start, ['君', 'の', '名前']).withTranslation(
         'Your name',
-        romanization: 'alternate',
-        romanizationWords: old,
+        romanization: text ?? chunks.join(),
+        romanizationWords: timed(start, chunks).words,
+      );
+
+  test('skips the dictionary when all readings are usable', () async {
+    final lyrics = song([
+      supplied(1, ['「Kími ', 'no nāmae!」']),
+      supplied(5, ['Hello ', '2U']),
+      timed(10, ['そうだ。']).withTranslation(
+        null,
+        romanization: 'sou da.',
+        romanizationWords: timed(10, ['sou da.']).words,
       ),
     ]);
     final parts = await loadJapaneseReadings(loader, lyrics, const {});
-    final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
-    final line = shown.lines.single;
-    expect(line.translation, 'Your name');
-    expect(line.romanization, 'kimi no namae');
+    expect(requests, isEmpty);
+    expect(parts, isEmpty);
     expect(
-      line.romanizationWords.map((w) => (w.time, w.end)),
-      source.words.map((w) => (w.time, w.end)),
+      lyricsWithOfflineRomanization(lyrics, japanese: parts!),
+      same(lyrics),
     );
-    expect(lyrics.lines.single.romanizationWords, same(old));
-    expect(lyrics.lines.single.romanization, 'alternate');
   });
+
+  test('repairs only incomplete repeats in one cached batch', () async {
+    final good = supplied(1, ['Kimi no ', 'Namae!']);
+    final lyrics = song([
+      good,
+      supplied(5, ['kimi no ', '名前']),
+      supplied(9, ['kimi ', 'の namae']),
+      supplied(13, ['キミ ', 'no namae']),
+      supplied(17, ['kimi ', 'no'], text: 'kimi no namae'),
+      supplied(21, ['kimi no namae']),
+      timed(25, ['歌っ', 'て', 'いる']),
+    ]);
+    final parts = await loadJapaneseReadings(loader, lyrics, const {});
+    expect(await loadJapaneseReadings(loader, lyrics, const {}), same(parts));
+    expect(requests, [
+      ['君の名前', '歌っている'],
+    ]);
+    final lines = lyricsWithOfflineRomanization(lyrics, japanese: parts!).lines;
+    expect(lines.first, same(good));
+    expect(lines.last.romanization, 'utatteiru');
+    for (var i = 1; i < lines.length - 1; i++) {
+      expect(lines[i].translation, 'Your name');
+      expect(lines[i].romanization, 'kimi no namae');
+      expect(
+        lines[i].romanizationWords.map((w) => (w.time, w.end)),
+        lyrics.lines[i].words.map((w) => (w.time, w.end)),
+      );
+    }
+    expect(lyrics.lines[1].romanization, 'kimi no 名前');
+  });
+
+  test('rejects unreadable, backwards and out-of-range timings', () {
+    expect(hasTimedRomaji(supplied(1, ['123', '...'])), isFalse);
+    expect(hasTimedRomaji(supplied(1, ['kimi ', '  '])), isFalse);
+    final source = timed(5, ['君', 'の', '名前']);
+    final words = timed(5, ['ki', 'mi']).words;
+    for (final broken in [
+      words.reversed.toList(),
+      timed(1, ['ki', 'mi']).words,
+      timed(12, ['ki', 'mi']).words,
+      [words.first, words.first],
+      [LyricWord(time: words.first.time, end: words.first.time, text: 'ki')],
+    ]) {
+      expect(
+        hasTimedRomaji(
+          source.withTranslation(
+            null,
+            romanization: broken.map((w) => w.text).join(),
+            romanizationWords: broken,
+          ),
+        ),
+        isFalse,
+      );
+    }
+  });
+
+  test(
+    'a failed reading leaves the original text and timings intact',
+    () async {
+      final line = timed(1, ['謎', 'の']).withTranslation(
+        null,
+        romanization: 'nazo の',
+        romanizationWords: timed(1, ['nazo ', 'の']).words,
+      );
+      final lyrics = song([line]);
+      final parts = await loadJapaneseReadings(loader, lyrics, const {});
+      expect(requests, [
+        ['謎の'],
+      ]);
+      expect(
+        lyricsWithOfflineRomanization(lyrics, japanese: parts!),
+        same(lyrics),
+      );
+    },
+  );
 
   test(
     'preserves a separately timed honorific inside a dictionary token',

@@ -6,12 +6,45 @@ import 'package:mornye/services/romanization/text_romanizer.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
 
-/// One part per original UTF-16 code unit, just like TextRomanizer. Repeated
-/// lines reuse the reading but take their timing from each occurrence.
-typedef JapaneseParts = Map<String, List<String>>;
+/// Generated parts by original line index. Repeats can share a reading even
+/// when another occurrence already has its own timed pronunciation.
+typedef JapaneseParts = Map<int, List<String>>;
 
 String japaneseSource(LyricLine line) =>
     line.hasWordTiming ? line.words.map((word) => word.text).join() : line.text;
+
+final _whitespace = RegExp(r'\s');
+
+/// Check the supplied timing against its own text, never against a dictionary
+/// spelling. Providers may group syllables differently from the Japanese.
+bool hasTimedRomaji(LyricLine line) {
+  final text = line.romanization?.trim() ?? '';
+  final words = line.romanizationWords;
+  if (words.isEmpty || !isLatinReading(text)) return false;
+  // One timestamp for a whole phrase cannot highlight individual words.
+  if (words.length == 1 &&
+      line.words.length > 1 &&
+      _whitespace.hasMatch(text)) {
+    return false;
+  }
+  final timed = StringBuffer();
+  Duration? previous;
+  final start = line.words.firstOrNull?.time ?? line.time;
+  final end = line.end ?? line.words.lastOrNull?.end;
+  for (final word in words) {
+    final stop = word.end;
+    if (word.text.trim().isEmpty ||
+        word.time.isNegative ||
+        (previous != null && word.time <= previous) ||
+        (stop != null && (stop <= word.time || stop <= start)) ||
+        (end != null && word.time >= end)) {
+      return false;
+    }
+    timed.write(word.text);
+    previous = word.time;
+  }
+  return timed.toString().trim() == text;
+}
 
 final _internalTsu = RegExp(r'^([^っッ]+)[っッ][^っッ]+$');
 
@@ -39,23 +72,30 @@ class JapaneseReadingLoader {
     Iterable<LyricLine> lines,
     TextRomanizer romanizer,
   ) async {
-    final results = <String, List<String>>{};
-    final texts = {
-      for (final line in lines)
-        if (writtenIn(line.text, const {LyricsScript.han, LyricsScript.kana}))
-          japaneseSource(line),
-    };
+    final results = <int, List<String>>{};
+    final requests = <String, List<int>>{};
+    for (final (index, line) in lines.indexed) {
+      if (!writtenIn(line.text, const {LyricsScript.han, LyricsScript.kana}) ||
+          hasTimedRomaji(line)) {
+        continue;
+      }
+      (requests[japaneseSource(line)] ??= []).add(index);
+    }
     try {
-      if (texts.isNotEmpty) {
+      if (requests.isNotEmpty) {
         final rows = await _channel.invokeMapMethod<String, Object?>(
           'read',
-          texts.toList(),
+          requests.keys.toList(),
         );
-        for (final text in texts) {
+        for (final entry in requests.entries) {
+          final text = entry.key;
           final row = rows?[text];
           if (row is! List<Object?>) continue;
           final parts = _parts(text, row.cast<String>(), romanizer);
-          if (parts != null) results[text] = parts;
+          if (parts == null) continue;
+          for (final index in entry.value) {
+            results[index] = parts;
+          }
         }
       }
     } on Exception catch (error) {

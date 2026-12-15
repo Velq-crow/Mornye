@@ -78,7 +78,12 @@ LyricsScript? _scriptOf(int rune) {
 }
 
 final _nonLatinLetter = RegExp(r'(?!\p{Script=Latin})\p{L}', unicode: true);
+final _latinLetter = RegExp(r'(?=\p{Script=Latin})\p{L}', unicode: true);
 final _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// Allow accents, punctuation and numbers, but require actual Latin letters.
+bool isLatinReading(String text) =>
+    _latinLetter.hasMatch(text) && !_nonLatinLetter.hasMatch(text);
 
 /// Full-width punctuation of Chinese and Japanese, as romanized text
 /// writes it.

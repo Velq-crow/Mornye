@@ -175,8 +175,8 @@ ParsedLyrics lyricsWithoutReaderRomanization(
 
 /// [lyrics] with an offline romanization on each line written outside the
 /// Latin alphabet that has none, timed word by word on word-timed lines.
-/// A complete Japanese dictionary reading takes precedence over supplied
-/// romaji and its timings. The original lyrics remain available for saving.
+/// Japanese readings only replace missing or unusable timed romaji.
+/// The original lyrics remain available for saving.
 /// Chinese lines wait for [pinyin]; lines in [readerScripts] get none.
 ParsedLyrics lyricsWithOfflineRomanization(
   ParsedLyrics lyrics, {
@@ -188,9 +188,9 @@ ParsedLyrics lyricsWithOfflineRomanization(
   final romanizer = _romanizerFor(lyrics, pinyin, readerScripts);
   var changed = false;
   final lines = <LyricLine>[];
-  for (final line in base.lines) {
+  for (final (index, line) in base.lines.indexed) {
     final romanized = lyricNeedsRomanization(line.text)
-        ? _romanizeLine(line, romanizer, japanese)
+        ? _romanizeLine(line, romanizer, japanese[index])
         : null;
     if (romanized != null) changed = true;
     lines.add(romanized ?? line);
@@ -209,19 +209,21 @@ ParsedLyrics lyricsWithOfflineRomanization(
 LyricLine? _romanizeLine(
   LyricLine line,
   TextRomanizer romanizer,
-  JapaneseParts japanese,
+  List<String>? reading,
 ) {
   if (romanizer.readsAsWritten(line.text)) return null;
-  final source = japaneseSource(line);
-  final reading = japanese[source];
   if (reading == null && line.romanization?.trim().isNotEmpty == true) {
     return null;
   }
-  final parts = reading ?? romanizer.romanize(source);
+  final parts = reading ?? romanizer.romanize(japaneseSource(line));
   if (!line.hasWordTiming) {
     final romanization = parts?.join().trim() ?? '';
     if (romanization.isEmpty) return null;
-    return line.withTranslation(line.translation, romanization: romanization);
+    return line.withTranslation(
+      line.translation,
+      romanization: romanization,
+      romanizationWords: const [],
+    );
   }
   // The words together, so sounds that run across them (Korean liaison,
   // Chinese phrases) read right; each word then takes its own part.
