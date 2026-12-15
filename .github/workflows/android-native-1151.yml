@@ -25,6 +25,23 @@ jobs:
       - name: Confirm the PR source commit
         run: test "$(git rev-parse HEAD)" = "7c224f48424badc9b8a1151146d13dbf8181bd81"
 
+      - name: Use the verified preview FFmpeg pin if the original is missing
+        run: |
+          revision=7c650ca1dd1928c4d521fd905d52571d2e8035ae
+          status=$(curl -LsS --retry 3 -o /dev/null -w '%{http_code}' "https://codeload.github.com/ferrellsl/ffmpeg-ac4/tar.gz/$revision")
+          if [[ "$status" == 404 ]]; then
+            echo "::warning::Pinned FFmpeg archive returned 404. Using the preview decoder pin only for this build."
+            echo "FFmpeg workaround: this run uses the preview FFmpeg revision 0019ba9f instead of the unavailable 7c650ca1." >> "$GITHUB_STEP_SUMMARY"
+            sed -i \
+              -e "s/^revision=$revision$/revision=0019ba9f7ff80afffda0d5a043bd2af580b779a7/" \
+              -e 's/7a8736189ca326f071db3e44f5d38eb7165b5aa41b3ffdec1fe8fb05afb4c0d8/ee55c6aaa1427399340a084a57cc77f46beee455d6afd7c7d0d8edf98b75a836/' \
+              scripts/build_android_dolby.sh
+            git diff -- scripts/build_android_dolby.sh
+          elif [[ "$status" != 200 ]]; then
+            echo "Unexpected FFmpeg archive response $status" >&2
+            exit 1
+          fi
+
       - name: Setup Java
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
