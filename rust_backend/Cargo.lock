@@ -2080,6 +2080,7 @@ dependencies = [
  "base64",
  "chrono",
  "containr",
+ "flate2",
  "libc",
  "libusb1-sys",
  "lindera-segmenter",

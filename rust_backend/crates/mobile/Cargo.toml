@@ -37,6 +37,7 @@ chrono.workspace = true
 regex.workspace = true
 unicode-normalization.workspace = true
 zip.workspace = true
+flate2 = "1"
 roxmltree.workspace = true
 rusqlite.workspace = true
 

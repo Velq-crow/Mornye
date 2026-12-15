@@ -8,7 +8,9 @@ rusqlite 0.40.2 and roxmltree 0.21.1 under their MIT licenses, packaged in
 `assets/licenses/native_data_jobs.txt`.
 
 The Japanese readings job uses Lindera 7.4.2 (MIT) and its embedded MeCab
-IPADIC dictionary. Both notices are packaged in `assets/licenses/romanization.txt`.
+IPADIC dictionary. A supplementary table of verb and adjective readings
+is derived from UniDic CWJ 2025.12 (NINJAL, BSD). All three notices are
+packaged in `assets/licenses/romanization.txt`.
 
 The English title-casing control flow in
 `crates/core/src/metadata/musicbrainz/casing.rs` follows

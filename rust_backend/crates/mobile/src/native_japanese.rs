@@ -1,4 +1,6 @@
 //! Offline Japanese readings. Dart aligns each original span to its lyric timestamps.
+mod supplement;
+
 use lindera_segmenter::{dictionary::load_dictionary, mode::Mode, segmenter::Segmenter};
 use serde_json::{Map, Value};
 use std::{borrow::Cow, sync::LazyLock};
@@ -85,6 +87,15 @@ fn readings(segmenter: &Segmenter, line: &str) -> Result<Vec<Value>, String> {
         } else if word.pos == "助詞" || matches!(surface, "こんにちは" | "こんばんは") {
             reading = word.pronunciation;
         }
+        if matches!(reading, "" | "*")
+            && word.pos != "記号"
+            && let Some((extra, spelling, kana)) =
+                supplement::longest(surface, words[i + 1..].iter().map(|w| w.surface))
+        {
+            surface = spelling;
+            reading = kana;
+            i += extra;
+        }
         if matches!(reading, "" | "*") || word.pos == "記号" {
             reading = surface;
         }
@@ -152,6 +163,16 @@ mod tests {
                 "君", "キミ", "と", " ト", " ", " ", "Hello", "Hello", "！", "！"
             ])
         );
+    }
+
+    #[test]
+    fn fills_unknown_stems_without_changing_known_words_or_guessing_ambiguous_ones() {
+        assert_eq!(
+            read("胸が騒めく"),
+            json!(["胸", "ムネ", "が", " ガ", "騒めく", " ザワメク"])
+        );
+        assert_eq!(read("騒ぐ"), json!(["騒ぐ", "サワグ"]));
+        assert_eq!(read("嗤う")[1], "嗤");
     }
 
     #[test]
