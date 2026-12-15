@@ -111,7 +111,7 @@ Future<Set<int>> lyricsForAiRomanization(
           cached.romanizations[id]?.trim().isNotEmpty != true) {
         return false;
       }
-      // On Android an existing Japanese reading always beats AI fallback.
+      // An existing Japanese reading always beats AI fallback.
       if (japanese != null ||
           !settings.lyricsAiWordSync ||
           source.words[id].isEmpty) {

@@ -1,6 +1,6 @@
 /// Offline romanization of lyrics, worked out on the device: Korean,
-/// Cyrillic, Hindi, Punjabi, Chinese and Japanese. Android uses IPADIC for
-/// Japanese word readings, with the kana table available on all platforms.
+/// Cyrillic, Hindi, Punjabi, Chinese and Japanese. The Rust backend uses Lindera
+/// with IPADIC for Japanese readings. The kana table also works on its own.
 ///
 /// It is shown, never saved: the player works it out again for each song,
 /// so the song's files and their saved translations stay as they were.

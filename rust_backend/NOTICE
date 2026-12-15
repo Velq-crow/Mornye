@@ -7,6 +7,9 @@ quantization (Google LLC, Apache-2.0) and Dart SDK Random compatibility
 rusqlite 0.40.2 and roxmltree 0.21.1 under their MIT licenses, packaged in
 `assets/licenses/native_data_jobs.txt`.
 
+The Japanese readings job uses Lindera 7.4.2 (MIT) and its embedded MeCab
+IPADIC dictionary. Both notices are packaged in `assets/licenses/romanization.txt`.
+
 The English title-casing control flow in
 `crates/core/src/metadata/musicbrainz/casing.rs` follows
 `golang.org/x/text/cases`. Its frozen Unicode 15 data is generated using the

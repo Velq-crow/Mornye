@@ -2,7 +2,7 @@ name: Build preview APK
 
 on:
   push:
-    branches: [feature/offline-japanese-romaji]
+    branches: [feature/rust-japanese-romaji]
   workflow_dispatch:
 
 permissions:
@@ -73,7 +73,8 @@ jobs:
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='com.zarz.mornye.preview'" "$RUNNER_TEMP/badging.txt"
-          unzip -tq "$apk" 'com/atilika/kuromoji/ipadic/tokenInfoDictionary.bin'
+          unzip -p "$apk" 'lib/arm64-v8a/libmornye_mobile.so' > "$RUNNER_TEMP/backend.so"
+          LC_ALL=C grep -aEq '"name"[[:space:]]*:[[:space:]]*"ipadic"' "$RUNNER_TEMP/backend.so"
           mv "$apk" "Mornye-Preview-arm64-${GITHUB_SHA:0:8}.apk"
 
       - name: Upload installable APK

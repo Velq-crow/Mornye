@@ -1,6 +1,3 @@
-# Kuromoji looks up its bundled IPADIC resources relative to its classes.
--keepnames class com.atilika.kuromoji.**
-
 # Ignore missing Play Core classes (not used, but referenced by Flutter)
 -dontwarn com.google.android.play.core.splitcompat.**
 -dontwarn com.google.android.play.core.splitinstall.**

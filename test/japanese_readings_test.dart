@@ -1,22 +1,21 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/lyrics_romanization.dart';
 import 'package:mornye/services/romanization/japanese.dart';
 import 'package:mornye/services/romanization/text_romanizer.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
+
+import 'japanese_readings_mock.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.zarz.mornye/japanese_readings');
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late JapaneseReadingLoader loader;
   final requests = <List<String>>[];
   setUp(() {
     requests.clear();
     loader = JapaneseReadingLoader(enabled: true);
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      requests.add((call.arguments as List).cast<String>());
+    mockJapaneseReadings((lines) {
+      requests.add(lines);
       return {
         '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
         '歌っている': ['歌っ', 'ウタッ', 'て', 'テ', 'いる', 'イル'],
@@ -39,7 +38,6 @@ void main() {
       };
     });
   });
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
   LyricLine timed(int start, List<String> words) => LyricLine(
     time: Duration(seconds: start),
@@ -284,6 +282,13 @@ void main() {
     expect(segmentsNeedingAiRomanization(lyrics, japanese: parts), {2});
   });
 
+  test('desktop enables the shared Japanese dictionary by default', () {
+    final previous = debugDesktopPlatformOverride;
+    addTearDown(() => debugDesktopPlatformOverride = previous);
+    debugDesktopPlatformOverride = true;
+    expect(JapaneseReadingLoader().enabled, isTrue);
+  });
+
   test('skips other languages, Japanese readers and unsupported platforms', () {
     final chinese = song([
       timed(0, ['我爱你']),
@@ -304,7 +309,7 @@ void main() {
   });
 
   test('missing dictionary leaves offline kana out of AI requests', () async {
-    messenger.setMockMethodCallHandler(channel, null);
+    mockJapaneseReadings(null);
     final lyrics = song([
       timed(0, ['君の名前']),
       timed(4, ['ちょっと']),

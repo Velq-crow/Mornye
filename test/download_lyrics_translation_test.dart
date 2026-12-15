@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +17,8 @@ import 'package:mornye/services/romanization/japanese.dart';
 import 'package:mornye/services/source_metadata_events.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'japanese_readings_mock.dart';
 
 const _song = (
   source: '/Music/Example Artist - Example Song.flac',
@@ -182,16 +183,11 @@ void main() {
   test(
     'downloads save only AI readings that local conversion missed',
     () async {
-      const channel = MethodChannel('com.zarz.mornye/japanese_readings');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        channel,
-        (call) async => {
+      mockJapaneseReadings(
+        (_) => {
           '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
         },
       );
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final (container: _, :translator, queue: _) = setUpTranslator(
         lyrics: '[00:01.00]君の名前\n[00:03.00]謎の\n[00:05.00]猫だ',
         japanese: JapaneseReadingLoader(enabled: true),

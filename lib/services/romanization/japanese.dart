@@ -1,8 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
+import 'package:mornye/services/platform_bridge.dart';
 import 'package:mornye/services/romanization/kana.dart';
 import 'package:mornye/services/romanization/text_romanizer.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
 
@@ -52,10 +53,11 @@ final _internalTsu = RegExp(r'^([^っッ]+)[っッ][^っッ]+$');
 /// Expando lets the dictionary results go when the song leaves memory.
 class JapaneseReadingLoader {
   JapaneseReadingLoader({bool? enabled})
-    : enabled = enabled ?? Platform.isAndroid;
+    : enabled =
+          enabled ??
+          (Platform.isAndroid || Platform.isIOS || isDesktopPlatform);
 
   final bool enabled;
-  static const _channel = MethodChannel('com.zarz.mornye/japanese_readings');
   final _requests = Expando<Future<JapaneseParts>>();
   final _results = Expando<JapaneseParts>();
 
@@ -83,13 +85,13 @@ class JapaneseReadingLoader {
     }
     try {
       if (requests.isNotEmpty) {
-        final rows = await _channel.invokeMapMethod<String, Object?>(
-          'read',
-          requests.keys.toList(),
-        );
+        final rows = await PlatformBridge.runNativeDataJob({
+          'operation': 'japanese_readings',
+          'lines': requests.keys.toList(),
+        });
         for (final entry in requests.entries) {
           final text = entry.key;
-          final row = rows?[text];
+          final row = rows[text];
           if (row is! List<Object?>) continue;
           final parts = _parts(text, row.cast<String>(), romanizer);
           if (parts == null) continue;

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -21,6 +20,8 @@ import 'package:mornye/services/lyrics_translation_song_languages.dart';
 import 'package:mornye/services/romanization/japanese.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'japanese_readings_mock.dart';
 
 class MemoryLyricsAiKeyStore implements LyricsAiKeyStore {
   MemoryLyricsAiKeyStore([Map<String, String>? keys]) : keys = keys ?? {};
@@ -996,20 +997,15 @@ void main() {
     test(
       'Japanese readings refresh the player and avoid an AI reading request',
       () async {
-        const channel = MethodChannel('com.zarz.mornye/japanese_readings');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         var calls = 0;
-        messenger.setMockMethodCallHandler(channel, (call) async {
+        mockJapaneseReadings((lines) {
           calls++;
-          expect(call.method, 'read');
-          expect(call.arguments, ['君の名前', 'わたしはきみへ']);
+          expect(lines, ['君の名前', 'わたしはきみへ']);
           return {
             '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
             'わたしはきみへ': ['わたし', 'ワタシ', 'は', ' ワ', 'きみ', ' キミ', 'へ', ' エ'],
           };
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
         final loader = JapaneseReadingLoader(enabled: true);
         final container = await containerFor(japanese: loader);
         final controller = container.read(lyricsTranslationProvider.notifier);
@@ -1034,18 +1030,14 @@ void main() {
     test(
       'only unresolved Japanese segments receive AI text and timing',
       () async {
-        const channel = MethodChannel('com.zarz.mornye/japanese_readings');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         var calls = 0;
-        messenger.setMockMethodCallHandler(channel, (call) async {
+        mockJapaneseReadings((lines) {
           calls++;
           return {
             '君の名前': ['君', 'キミ', 'の', ' ノ', '名前', ' ナマエ'],
             '謎の': ['謎', '謎', 'の', ' ノ'],
           };
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
         final loader = JapaneseReadingLoader(enabled: true);
         final container = await containerFor(
           japanese: loader,
