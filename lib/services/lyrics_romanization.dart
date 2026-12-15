@@ -101,32 +101,36 @@ Future<JapaneseParts>? loadJapaneseReadings(
   return loader.load(lyrics, lyricsWithPlainLines(lyrics).lines, romanizer);
 }
 
-/// The lines of [lyrics] written outside the Latin alphabet that have no
-/// romanization yet and that offline romanization cannot give one: the
-/// lines to ask the AI translation to romanize. Lines in [readerScripts]
-/// are left out.
-Iterable<LyricLine> linesNeedingAiRomanization(
+/// Distinct translation IDs still missing a pronunciation after local reading.
+/// Repeated lines share an ID, but each occurrence keeps any supplied romaji.
+Set<int> segmentsNeedingAiRomanization(
   ParsedLyrics lyrics, {
-  bool localJapanese = false,
+  JapaneseParts japanese = const {},
   Set<LyricsScript> readerScripts = const {},
 }) {
   final romanizer = _romanizerFor(lyrics, null, readerScripts);
-  // AI romanization is requested for the entire song, including any lines
-  // the dictionary couldn't read. Keep Japanese songs local on Android.
-  if (localJapanese && romanizer.japanese) return const [];
-  return lyricsWithPlainLines(lyrics).lines.where((line) {
-    if (line.romanization?.trim().isNotEmpty == true) return false;
-    final text = translatableLyricText(line.text);
-    return lyricNeedsRomanization(text) &&
+  final source = LyricsTranslationSource.cached(lyrics);
+  final missing = <int>{};
+  for (final (index, line) in lyricsWithPlainLines(lyrics).lines.indexed) {
+    final id = source.lineSegments[index];
+    if (id == null ||
+        japanese.containsKey(index) ||
+        line.romanization?.trim().isNotEmpty == true) {
+      continue;
+    }
+    final text = source.texts[id];
+    if (lyricNeedsRomanization(text) &&
         !romanizer.readsAsWritten(text) &&
-        !romanizer.canRomanize(text, assumePinyin: true);
-  });
+        !romanizer.canRomanize(text, assumePinyin: true)) {
+      missing.add(id);
+    }
+  }
+  return missing;
 }
 
 /// [shown], [original] as a translation shows it, without the
-/// romanization the translation gave lines in [readerScripts]: the AI
-/// romanizes every line it is sent. Romanization [original] has of its own
-/// stays.
+/// romanization the translation gave lines in [readerScripts], including older
+/// cached results. Romanization [original] has of its own stays.
 ParsedLyrics lyricsWithoutReaderRomanization(
   ParsedLyrics original,
   ParsedLyrics shown,

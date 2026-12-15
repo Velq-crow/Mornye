@@ -266,26 +266,23 @@ void main() {
     },
   );
 
-  test(
-    'uses local readings for untimed lines and keeps unreadable lines local',
-    () async {
-      final lyrics = song(const [
-        LyricLine(time: Duration.zero, text: '君と Hello！'),
-        LyricLine(time: Duration.zero, text: '一人', romanization: 'solo'),
-        LyricLine(time: Duration.zero, text: '謎の'),
-        LyricLine(time: Duration.zero, text: '謎の', romanization: 'saved'),
-      ]);
-      final parts = await loadJapaneseReadings(loader, lyrics, const {});
-      final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
-      expect(shown.lines.map((line) => line.romanization), [
-        'kimi to Hello!',
-        'hitori',
-        null,
-        'saved',
-      ]);
-      expect(linesNeedingAiRomanization(lyrics, localJapanese: true), isEmpty);
-    },
-  );
+  test('only unresolved lines with no saved reading qualify for AI', () async {
+    final lyrics = song(const [
+      LyricLine(time: Duration.zero, text: '君と Hello！'),
+      LyricLine(time: Duration.zero, text: '一人', romanization: 'solo'),
+      LyricLine(time: Duration.zero, text: '謎の'),
+      LyricLine(time: Duration.zero, text: '謎の', romanization: 'saved'),
+    ]);
+    final parts = await loadJapaneseReadings(loader, lyrics, const {});
+    final shown = lyricsWithOfflineRomanization(lyrics, japanese: parts!);
+    expect(shown.lines.map((line) => line.romanization), [
+      'kimi to Hello!',
+      'hitori',
+      null,
+      'saved',
+    ]);
+    expect(segmentsNeedingAiRomanization(lyrics, japanese: parts), {2});
+  });
 
   test('skips other languages, Japanese readers and unsupported platforms', () {
     final chinese = song([
@@ -306,24 +303,21 @@ void main() {
     );
   });
 
-  test(
-    'missing dictionary still uses offline kana without asking AI',
-    () async {
-      messenger.setMockMethodCallHandler(channel, null);
-      final lyrics = song([
-        timed(0, ['君の名前']),
-        timed(4, ['ちょっと']),
-      ]);
-      final parts = await loadJapaneseReadings(loader, lyrics, const {});
-      expect(parts, isEmpty);
-      expect(
-        lyricsWithOfflineRomanization(
-          lyrics,
-          japanese: parts!,
-        ).lines.last.romanization,
-        'chotto',
-      );
-      expect(linesNeedingAiRomanization(lyrics, localJapanese: true), isEmpty);
-    },
-  );
+  test('missing dictionary leaves offline kana out of AI requests', () async {
+    messenger.setMockMethodCallHandler(channel, null);
+    final lyrics = song([
+      timed(0, ['君の名前']),
+      timed(4, ['ちょっと']),
+    ]);
+    final parts = await loadJapaneseReadings(loader, lyrics, const {});
+    expect(parts, isEmpty);
+    expect(
+      lyricsWithOfflineRomanization(
+        lyrics,
+        japanese: parts!,
+      ).lines.last.romanization,
+      'chotto',
+    );
+    expect(segmentsNeedingAiRomanization(lyrics, japanese: parts), {0});
+  });
 }

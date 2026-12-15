@@ -88,18 +88,40 @@ final japaneseReadingLoaderProvider = Provider<JapaneseReadingLoader>(
   (ref) => JapaneseReadingLoader(),
 );
 
-/// Decide whether a translation needs readings without loading a dictionary.
-Iterable<LyricLine> lyricsForAiRomanization(
+/// Await the same local readings as playback before asking for any AI help.
+/// Cached translations may predate pronunciation or cover only some lines.
+Future<Set<int>> lyricsForAiRomanization(
   AppSettings settings,
   ParsedLyrics lyrics,
   JapaneseReadingLoader loader,
-) {
-  if (!settings.lyricsRomanize || !settings.lyricsAiRomanize) return const [];
-  return linesNeedingAiRomanization(
+  LyricsTranslationResult? cached,
+) async {
+  if (!settings.lyricsRomanize || !settings.lyricsAiRomanize) return const {};
+  final readers = lyricsReaderScriptsFor(settings);
+  final japanese = await loadJapaneseReadings(loader, lyrics, readers);
+  final ids = segmentsNeedingAiRomanization(
     lyrics,
-    readerScripts: lyricsReaderScriptsFor(settings),
-    localJapanese: loader.enabled,
+    readerScripts: readers,
+    japanese: japanese ?? const {},
   );
+  if (cached != null) {
+    final source = LyricsTranslationSource.cached(lyrics);
+    ids.removeWhere((id) {
+      if (id >= cached.romanizations.length ||
+          cached.romanizations[id]?.trim().isNotEmpty != true) {
+        return false;
+      }
+      // On Android an existing Japanese reading always beats AI fallback.
+      if (japanese != null ||
+          !settings.lyricsAiWordSync ||
+          source.words[id].isEmpty) {
+        return true;
+      }
+      return id < cached.romanizationAlignments.length &&
+          cached.romanizationAlignments[id].isNotEmpty;
+    });
+  }
+  return ids;
 }
 
 /// Creates the HTTP client of one job; tests substitute a mock.
@@ -606,24 +628,17 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
     http.Client? client;
     try {
       final cache = ref.read(lyricsTranslationCacheProvider);
-      final cached = await cache.read(key);
+      final wordSync = settings.lyricsAiWordSync && source.wordSynced;
+      final cached = (await cache.read(key))?.forWordSync(wordSync);
       cancel.throwIfCancelled();
-      // An explicit translation can upgrade older line-only cache entries.
-      final missingReadings = lyricsForAiRomanization(
+      final readingIds = await lyricsForAiRomanization(
         settings,
         lyrics,
         _japanese,
+        cached,
       );
-      final romanize = missingReadings.isNotEmpty;
-      final wordSync = settings.lyricsAiWordSync && source.wordSynced;
-      final timedRomanize =
-          wordSync && missingReadings.any((line) => line.hasWordTiming);
-      final reusable =
-          cached != null &&
-          (!romanize || cached.romanized) &&
-          (!timedRomanize || cached.romanizationWordSynced) &&
-          (!wordSync || cached.wordSynced);
-      if (reusable && cached.missing == 0) {
+      cancel.throwIfCancelled();
+      if (cached != null && cached.missing == 0 && readingIds.isEmpty) {
         _finish(id, key, cached);
         _publish(source.hash, target.code, cached);
         return const LyricsTranslationOutcome.success();
@@ -645,7 +660,8 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
       );
       final result = await translator.translate(
         source.texts,
-        initialResult: reusable ? cached : null,
+        initialResult: cached,
+        romanizationIds: readingIds,
         sourceWords: wordSync ? source.words : const [],
         systemPrompt: lyricsTranslationSystemPrompt(
           languageName: target.englishName,
@@ -653,7 +669,7 @@ class LyricsTranslationController extends Notifier<LyricsTranslationState> {
           title: song?.title ?? '',
           artist: song?.artist ?? '',
           instruction: settings.lyricsAiInstruction,
-          romanize: romanize,
+          romanizationIds: readingIds,
           wordSync: wordSync,
         ),
         cancel: cancel,
