@@ -1,4 +1,4 @@
-name: Lyrics validation for PR 1151
+name: Compare the network FLAC test for PR 1151
 
 on:
   push:
@@ -8,88 +8,35 @@ permissions:
   contents: read
 
 jobs:
-  flutter:
-    name: Flutter analyze & test
+  compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out upstream main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a5ee06b1ab1a385b0fb62167c609be3309a2a5a4
+          path: upstream
+          persist-credentials: false
+      - name: Check out the PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: 6257bb242689f34f51720669c20ec040e3499ef8
+          path: proposal
           persist-credentials: false
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: "stable"
-          flutter-version-file: .fvmrc
-          cache: true
-
-      - name: Cache pub dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-
-      - name: Prepare Flutter framework patch
-        run: dart scripts/prepare_flutter_sdk.dart
-
-      - name: Get Flutter dependencies
+      - name: Verify identical network code and prepare Clang
         run: |
-          flutter pub get
-          dart scripts/gen_l10n.dart
-
-      - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
-
-      - name: Analyze
-        run: flutter analyze
-
-      - name: Install media test tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          ffmpeg -version
-          ffprobe -version
-
-      - name: Run tests
-        run: flutter test
-
-  rust:
-    name: Rust workspace checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 6257bb242689f34f51720669c20ec040e3499ef8
-          persist-credentials: false
-
-      - name: Activate pinned Rust toolchain
-        working-directory: rust_backend
-        run: rustup show
-
-      - name: Cache Cargo registry and build output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust_backend/target
-          key: cargo-${{ runner.os }}-rust-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-rust-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-
-
-      - name: Install C binding generator dependencies
-        run: |
+          cmp {upstream,proposal}/rust_backend/crates/mobile/src/network_tags.rs
           sudo apt-get update
           sudo apt-get install -y libclang-dev
-
-      # The Android libraries are built once, by Gradle in the android job.
-      - name: Rust formatting, Clippy and unit tests
-        run: bash scripts/check_rust_backend.sh
+      - name: Run the same test on both commits
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          status=0
+          for tree in upstream proposal; do
+            echo "Testing $tree $(git -C "$tree" rev-parse HEAD)"
+            (cd "$tree/rust_backend" && cargo test --locked -p mornye-mobile --lib network_tags::tests::reads_flac_tags_lyrics_cover_without_audio_download -- --exact) || status=1
+          done
+          exit "$status"
