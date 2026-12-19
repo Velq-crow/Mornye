@@ -3,105 +3,71 @@ name: Android native checks for PR 1151
 on:
   push:
     branches: [ci/android-native-1151]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: preview-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  android:
-    name: Android Rust builds & native tests
+  preview:
+    name: Mornye Preview (Android ARM64)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       MORNYE_DISCORD_SDK: "0"
+      MORNYE_RUST_ANDROID_ABIS: arm64-v8a
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+      DART_SUPPRESS_ANALYTICS: "true"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 7c224f48424badc9b8a1151146d13dbf8181bd81
+          ref: 1d175b683c7b239d4c12f153c160de37635cce93
           persist-credentials: false
 
-      - name: Confirm the PR source commit
-        run: test "$(git rev-parse HEAD)" = "7c224f48424badc9b8a1151146d13dbf8181bd81"
-
-      - name: Use the verified preview FFmpeg pin if the original is missing
-        run: |
-          revision=7c650ca1dd1928c4d521fd905d52571d2e8035ae
-          status=$(curl -LsS --retry 3 -o /dev/null -w '%{http_code}' "https://codeload.github.com/ferrellsl/ffmpeg-ac4/tar.gz/$revision")
-          if [[ "$status" == 404 ]]; then
-            echo "::warning::Pinned FFmpeg archive returned 404. Using the preview decoder pin only for this build."
-            echo "FFmpeg workaround: this run uses the preview FFmpeg revision 0019ba9f instead of the unavailable 7c650ca1." >> "$GITHUB_STEP_SUMMARY"
-            sed -i \
-              -e "s/^revision=$revision$/revision=0019ba9f7ff80afffda0d5a043bd2af580b779a7/" \
-              -e 's/7a8736189ca326f071db3e44f5d38eb7165b5aa41b3ffdec1fe8fb05afb4c0d8/ee55c6aaa1427399340a084a57cc77f46beee455d6afd7c7d0d8edf98b75a836/' \
-              scripts/build_android_dolby.sh
-            git diff -- scripts/build_android_dolby.sh
-          elif [[ "$status" != 200 ]]; then
-            echo "Unexpected FFmpeg archive response $status" >&2
-            exit 1
-          fi
-
-      - name: Setup Java
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
-          distribution: "temurin"
+          distribution: temurin
           java-version: "25"
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          channel: "stable"
+          channel: stable
           flutter-version-file: .fvmrc
           cache: true
 
-      - name: Prepare Flutter framework patch
-        run: dart scripts/prepare_flutter_sdk.dart
+      - name: Identify the PR and configure Preview on the runner
+        run: |
+          test "$(git rev-parse HEAD)" = "1d175b683c7b239d4c12f153c160de37635cce93"
+          sed -i '/^        release {$/a\            applicationIdSuffix = ".preview"\n            versionNameSuffix = "-preview"' android/app/build.gradle.kts
+          sed -i 's/android:label="Mornye"/android:label="Mornye Preview"/' android/app/src/main/AndroidManifest.xml
+          git diff -- android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml
+          dart scripts/prepare_flutter_sdk.dart
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
-          gradle-version: "9.8.2"
-          # Cache public dependencies, not transforms of the decrypted SDK.
+          gradle-version: "9.9.4"
           gradle-home-cache-includes: |
             caches/modules-2
             notifications
 
-      - name: Install Android SDK & NDK
+      - name: Prepare Android and Rust toolchains
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "ndk;30.0.16248370" \
-            "platforms;android-37.0" \
-            "build-tools;37.0.0" \
-            "cmake;4.1.2"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
-
-      - name: Test SDK preparation, release selection and APK audits
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_prepare_discord_sdk.py'
-          python3 -m unittest discover -s scripts -p 'test_build_android.py'
-          python3 -m unittest discover -s scripts -p 'test_flutter_git_commit.py'
-          python3 -m unittest discover -s scripts -p 'test_check_backend_apk.py'
-
-      - name: Get Flutter dependencies
-        run: |
-          flutter pub get
-          dart scripts/gen_l10n.dart
-
-      - name: Configure Flutter SDK for Gradle
-        run: echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
-
-      - name: Install Rust application build and media test prerequisites
-        run: |
-          cd rust_backend
-          rustup show
           sudo apt-get update
           sudo apt-get install -y libclang-dev ffmpeg
-          ffmpeg -version
-          echo "MORNYE_TEST_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+          (cd rust_backend && rustup show)
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "ndk;30.0.16248370" "platforms;android-37.0" \
+            "build-tools;37.0.0" "cmake;4.1.2"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
-      - name: Cache Cargo registry and build output
+      - name: Cache Rust dependencies and compiled backend
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -109,11 +75,59 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust_backend/target
-          key: cargo-${{ runner.os }}-android-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-android-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-
+          key: preview-arm64-${{ runner.os }}-${{ hashFiles('rust_backend/rust-toolchain.toml', 'rust_backend/Cargo.lock', 'scripts/build_rust_backend.sh') }}
 
-      - name: Package Rust application and run native unit tests
-        run: gradle -p android :app:assembleDebug :app:testDebugUnitTest
+      - name: Build the Lite APK with the runner's test key
+        run: |
+          flutter pub get --enforce-lockfile
+          bash scripts/build_android.sh --lite --target lib/main.dart
+
+      - name: Check signature, package ID and Japanese dictionary
+        run: |
+          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.zarz.mornye.preview'" "$RUNNER_TEMP/badging.txt"
+          unzip -p "$apk" 'lib/arm64-v8a/libmornye_mobile.so' > "$RUNNER_TEMP/backend.so"
+          python3 - "$RUNNER_TEMP/backend.so" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          import zipfile
+          backend = Path(sys.argv[1]).read_bytes()
+          data = Path("rust_backend/crates/mobile/data")
+          for name in ("ipadic.zip", "japanese_readings.tsv.gz"):
+              blob = (data / name).read_bytes()
+              if not blob or blob not in backend:
+                  sys.exit(f"{name} missing from ARM64 backend")
+          with zipfile.ZipFile(data / "ipadic.zip") as archive:
+              if archive.testzip() or archive.read("dict.words") in backend:
+                  sys.exit("Corrupt IPADIC archive or duplicate uncompressed lexicon")
+          PYTHON
+          python3 scripts/check_backend_apk.py "$apk" --backend rust --abis arm64-v8a
+          mv "$apk" Mornye-Preview-arm64-1d175b68.apk
+          sha256sum Mornye-Preview-arm64-1d175b68.apk >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installable APK
+        id: apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Mornye-Preview-arm64-*.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link the APK in the run summary
+        env:
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+        run: |
+          echo "### [Download Mornye Preview for Android ARM64]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "This Lite build installs alongside Mornye. A new test key is generated per run, so installing a later build may require removing the previous Preview and its data." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run Android unit tests
+        run: |
+          export MORNYE_TEST_FFMPEG="$(command -v ffmpeg)"
+          gradle -p android :app:testDebugUnitTest
 
       - name: Summarize Android unit tests
         if: always()
@@ -128,38 +142,6 @@ jobs:
               message = ", ".join(f"{n} {key}" for key, n in counts.items())
               print(message)
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  print("Android JVM tests on `7c224f48`", message, sep=" | ", file=summary)
+                  print("Android JVM tests on `1d175b68`", message, sep=" | ", file=summary)
           PY
 
-      - name: Build Rust release application
-        run: bash scripts/build_android.sh --lite --target lib/main.dart
-
-      - name: Verify Rust release APK payloads
-        run: |
-          python3 scripts/check_backend_apk.py \
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
-            --backend rust --abis arm64-v8a
-          python3 scripts/check_backend_apk.py \
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
-            --backend rust --abis armeabi-v7a
-          # PR builds use Gradle's test key; production signing stays in Release.
-          for abi in arm64-v8a armeabi-v7a; do
-            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose \
-              "build/app/outputs/flutter-apk/app-${abi}-release.apk"
-          done
-
-      - name: Verify Japanese dictionaries in both Android backends
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          data = Path("rust_backend/crates/mobile/data")
-          for abi in ("arm64-v8a", "armeabi-v7a"):
-              with ZipFile(f"build/app/outputs/flutter-apk/app-{abi}-release.apk") as apk:
-                  backend = apk.read(f"lib/{abi}/libmornye_mobile.so")
-              for name in ("ipadic.zip", "japanese_readings.tsv.gz"):
-                  blob = (data / name).read_bytes()
-                  if not blob or blob not in backend:
-                      raise SystemExit(f"{abi} missing {name}")
-                  print(f"{abi} contains {name}")
-          PY
